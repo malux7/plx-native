@@ -4,7 +4,7 @@ name: Custom Dolby Vision fix IPK
 # This produces an installable Nightly artifact without publishing a release.
 on:
   push:
-    branches: [fix-verity-dv-custom]
+    branches: [fix-verity-dv-custom, nightly/custom-dv-play]
 
 permissions:
   contents: read
