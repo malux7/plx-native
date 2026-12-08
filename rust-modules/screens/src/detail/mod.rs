@@ -2223,6 +2223,15 @@ impl<H: ContentLike + crate::registry::MetadataLike> Machine<H> for DetailScreen
                         }
                     }
                 }
+                if let InputKind::Key { key: Key::Other, sym, wcode, edge: Edge::Down, .. } = input.kind {
+                    let play = hero::HeroCtl::Play.elem();
+                    if cx.focus.current == Some(FocusKey { entry: self.entry, elem: play })
+                        && matches!(plx_ui::consts::classify_input(Key::Other, sym, wcode), plx_ui::consts::Key::Play)
+                    {
+                        self.activate(play, cx, fx);
+                        return Handled::Yes;
+                    }
+                }
                 if matches!(input.kind, InputKind::Key { key: Key::Up | Key::Down | Key::Left | Key::Right, edge: Edge::Down, .. }) {
                     self.restore_intent = None;
                     self.return_pending = false;

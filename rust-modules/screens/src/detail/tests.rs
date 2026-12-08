@@ -5556,6 +5556,33 @@ fn versioned(kind: &str, versions: usize) -> Detail {
     }
 }
 
+#[test]
+fn remote_play_activates_only_the_focused_play_button_on_key_down() {
+    for resume_ms in [0, 600_000] {
+        let guard = install(Detail { resume_ms, ..versioned("movie", 0) });
+        let mut screen = bare(&guard, ServerId::UNSET, "leaf");
+        let play = Some(hero::HeroCtl::Play.elem());
+        for (focus, edge, launches) in [
+            (Some(hero::HeroCtl::Restart.elem()), Edge::Down, false),
+            (play, Edge::Down, true),
+            (play, Edge::Repeat, false),
+            (play, Edge::Up, false),
+        ] {
+            let event = ScreenEvent::Input(InputEvent {
+                at: Default::default(),
+                source: plx_machine::machine::Source::Sdl,
+                kind: InputKind::Key {
+                    key: Key::Other, sym: 0, wcode: plx_ui::consts::WCODE_PLAY, edge, at_edge: false,
+                },
+            });
+            let (_, effects) = step(&mut screen, &event, focus);
+            assert_eq!(play_item(&effects).map(|(_, ns)| ns),
+                launches.then(|| play_resume_ns(false, resume_ms, 6_000_000)));
+        }
+        clear();
+    }
+}
+
 /// A version the panel reports plays THAT version of the page's item, resuming as Play does, on a
 /// movie page and an episode page alike.
 #[test]
