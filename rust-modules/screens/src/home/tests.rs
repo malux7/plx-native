@@ -558,6 +558,39 @@ fn the_status_screen_takes_ok_but_never_the_top_band() {
 }
 
 #[test]
+fn remote_play_starts_the_selected_home_hero_once() {
+    let _guard = plx_base::testlock::serial();
+    let mut state = plx_data::pms::PmsState::default();
+    let adapter = std::sync::Arc::new(plx_data::pms::PmsAdapter::default());
+    plx_data::pms::seed_for_test(&mut state, &adapter, 3, plx_data::pms::HubState::Ready);
+    let snapshot = plx_data::pms::hubs_snapshot(&state);
+    let view = snapshot.view();
+    let mut s = screen(view);
+    assert!(s.flip(view, 1));
+    let selected = s.selected_hero(view).unwrap().item.rk.clone();
+    let entry = s.entry;
+    for (elem, edge, should_play) in [
+        (HERO_INFO_ELEM, Edge::Down, false),
+        (HERO_PLAY_ELEM, Edge::Down, true),
+        (HERO_PLAY_ELEM, Edge::Repeat, false),
+        (HERO_PLAY_ELEM, Edge::Up, false),
+    ] {
+        let event = ScreenEvent::Input(InputEvent { at: Tick::default(), source: Source::Sdl,
+            kind: InputKind::Key { key: Key::Other, sym: 0, wcode: plx_ui::consts::WCODE_PLAY, edge, at_edge: false } });
+        let (_, effects, _) = step(&mut s, view, Some(FocusKey { entry, elem }), &event);
+        assert_eq!(has_home(&effects, |r| matches!(r, HomeReq::Play { rk, .. } if *rk == selected)), should_play);
+    }
+    s.snap.jump(1.0);
+    let card = first_card(&s);
+    let event = ScreenEvent::Input(InputEvent { at: Tick::default(), source: Source::Sdl,
+        kind: InputKind::Key { key: Key::Other, sym: 0, wcode: plx_ui::consts::WCODE_PLAY, edge: Edge::Down, at_edge: false } });
+    let (_, out, _) = step(&mut s, view, Some(card), &event);
+    assert!(out.iter().any(|e| matches!(&e.fx, Fx::App(AppFx::Content(ContentReq::Play {
+        play: crate::registry::PlayIntent::Movie { item, .. }, ..
+    })) if item.rk == "1")));
+}
+
+#[test]
 fn pointer_hit_column_matches_the_drawn_card_at_every_scroll() {
     for scroll in [0.0, 415.0, 830.0] {
         for col in 0..24 {

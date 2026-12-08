@@ -3201,6 +3201,19 @@ impl<H: HomeLike> Machine<H> for HomeScreen {
                 fx.invalidate(Provenance::Input);
                 Handled::Yes
             }
+            event if crate::registry::remote_play_down(event) => {
+                let focus = self.visible_focus(cx.focus.current);
+                match self.focused_loc(focus) {
+                    Some(Located::Hero(0)) if self.snap.pos < 0.5 && status_read(H::hubs(cx)).is_none() => {
+                        self.activate(HERO_PLAY_ELEM, cx, fx);
+                        Handled::Yes
+                    }
+                    Some(Located::Item(..)) if self.snap.pos >= 0.5 => {
+                        crate::registry::play_poster(self.focused_item(focus, cx), fx)
+                    }
+                    _ => Handled::No,
+                }
+            }
             ScreenEvent::PressCommit(_) => {
                 if let Some(elem) = cx
                     .focus

@@ -1288,6 +1288,9 @@ impl<H: ContentLike + PersonLike> Machine<H> for PersonScreen {
                 }
                 Handled::Yes
             }
+            event if crate::registry::remote_play_down(event) => {
+                crate::registry::play_poster(self.focused_item(cx.focus.current, cx), fx)
+            }
             ScreenEvent::PressCommit(_) => {
                 if let Some(CardEvent::Activate(elem)) = card {
                     self.page.open_card(elem, cx, fx);

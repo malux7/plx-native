@@ -1252,6 +1252,27 @@ pub enum PlayIntent {
     },
 }
 
+pub(crate) fn remote_play_down<H: Host>(event: &plx_machine::machine::ScreenEvent<H>) -> bool {
+    use plx_machine::machine::{Edge, InputEvent, InputKind, Key, ScreenEvent};
+    matches!(event, ScreenEvent::Input(InputEvent {
+        kind: InputKind::Key { key: Key::Other, sym, wcode, edge: Edge::Down, .. }, ..
+    }) if matches!(plx_ui::consts::classify(*sym, *wcode), plx_ui::consts::Key::Play))
+}
+
+pub(crate) fn play_poster<H: AppLike>(
+    item: Option<&plx_data::pms::PmsMovie>, fx: &mut Effects<'_, H>,
+) -> plx_machine::machine::Handled {
+    use plx_machine::machine::{Fx, Handled};
+    let Some(item) = item.filter(|m| matches!(m.kind, 0 | 3) && !m.rk.is_empty()) else {
+        return Handled::No;
+    };
+    fx.push(Fx::App(AppFx::Content(ContentReq::Play {
+        resume_ns: plx_data::metadata::resume_ns(item.resume_ms, item.dur_ns / 1_000_000),
+        play: PlayIntent::Movie { item: item.clone(), version: None },
+    })));
+    Handled::Yes
+}
+
 pub trait ContentLike: AppLike<Memory = PageMemory> {}
 impl<H: AppLike<Memory = PageMemory>> ContentLike for H {}
 

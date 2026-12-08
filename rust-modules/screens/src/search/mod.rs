@@ -359,6 +359,13 @@ impl<H: SearchLike> Machine<H> for SearchScreen {
             }
             ScreenEvent::WillLeave(_) | ScreenEvent::Unmount | ScreenEvent::Cover | ScreenEvent::Suspend => self.keyboard(false, false, fx),
             ScreenEvent::Activate(elem) => return self.activate(*elem, false, cx, fx),
+            event if crate::registry::remote_play_down(event) => {
+                let item = match self.selected_item(cx.focus.current, cx) {
+                    Some(Item::Media(item)) => Some(item),
+                    _ => None,
+                };
+                return crate::registry::play_poster(item, fx);
+            }
             ScreenEvent::PressCommit(_) => {
                 if let Some(CardEvent::Activate(elem)) = card { return self.activate(elem, false, cx, fx); }
                 if let Some(key) = cx.focus.current { return self.activate(key.elem, false, cx, fx); }

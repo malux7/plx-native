@@ -1010,6 +1010,9 @@ impl<H: ContentLike + CollectionLike> Machine<H> for CollectionScreen {
             ScreenEvent::Activate(elem) if *elem == HEADER_ELEM => {
                 self.activate_header(cx, fx); Handled::Yes
             }
+            event if crate::registry::remote_play_down(event) => {
+                crate::registry::play_poster(self.focused_item(cx.focus.current, cx), fx)
+            }
             ScreenEvent::PressCommit(_) => {
                 if let Some(CardEvent::Activate(elem)) = card {
                     let key = plx_machine::machine::FocusKey { entry: self.entry(), elem };

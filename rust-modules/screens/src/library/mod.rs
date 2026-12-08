@@ -1533,6 +1533,9 @@ impl LibraryScreen {
             ScreenEvent::PressHold(_) => {
                 return self.command(LibraryCmd::ItemMenu, cx, fx);
             }
+            event if crate::registry::remote_play_down(event) => {
+                return crate::registry::play_poster(self.focused_item(cx.focus.current, cx), fx);
+            }
             ScreenEvent::PressCommit(_) => {
                 return cx.focus.current.map_or(Handled::No, |key| self.activate(key.elem, false, cx, fx));
             }
