@@ -1263,13 +1263,26 @@ pub(crate) fn play_poster<H: AppLike>(
     item: Option<&plx_data::pms::PmsMovie>, fx: &mut Effects<'_, H>,
 ) -> plx_machine::machine::Handled {
     use plx_machine::machine::{Fx, Handled};
-    let Some(item) = item.filter(|m| matches!(m.kind, 0 | 3) && !m.rk.is_empty()) else {
+    let Some(item) = item.filter(|m| !m.rk.is_empty()) else {
         return Handled::No;
     };
-    fx.push(Fx::App(AppFx::Content(ContentReq::Play {
-        resume_ns: plx_data::metadata::resume_ns(item.resume_ms, item.dur_ns / 1_000_000),
-        play: PlayIntent::Movie { item: item.clone(), version: None },
-    })));
+    let request = match item.kind {
+        0 | 3 => AppFx::Content(ContentReq::Play {
+            resume_ns: plx_data::metadata::resume_ns(item.resume_ms, item.dur_ns / 1_000_000),
+            play: PlayIntent::Movie { item: item.clone(), version: None },
+        }),
+        // The existing card Play action resolves a show's next episode or the selected season.
+        1 | 2 => AppFx::ItemMenu(ItemMenuReq {
+            act: crate::item_menu::Action::Play(item.rk.clone()),
+            sid: item.sid,
+            item: Some(item.clone()),
+            season: None,
+            loaded_episode: false,
+            from_home: false,
+        }),
+        _ => return Handled::No,
+    };
+    fx.push(Fx::App(request));
     Handled::Yes
 }
 

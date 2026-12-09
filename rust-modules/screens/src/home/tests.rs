@@ -591,6 +591,25 @@ fn remote_play_starts_the_selected_home_hero_once() {
 }
 
 #[test]
+fn remote_play_on_show_and_season_posters_requests_episode_selection() {
+    for kind in [1, 2] {
+        let item = PmsMovie {
+            kind, rk: "selected".into(), show_rk: "parent".into(), season_index: 3,
+            ..Default::default()
+        };
+        let mut out = Vec::new();
+        let mut present = plx_machine::present::Present::new();
+        let mut fx = Effects::<TestHost>::new(&mut out, MachineId::Instance(InstanceId(9)), &mut present);
+        assert_eq!(crate::registry::play_poster(Some(&item), &mut fx), Handled::Yes);
+        assert_eq!(out.len(), 1);
+        assert!(matches!(&out[0].fx, Fx::App(AppFx::ItemMenu(req))
+            if matches!(&req.act, crate::item_menu::Action::Play(rk) if *rk == item.rk)
+                && req.item.as_ref().is_some_and(|m| m.kind == kind && m.show_rk == item.show_rk
+                    && m.season_index == item.season_index && m.rk == item.rk)));
+    }
+}
+
+#[test]
 fn pointer_hit_column_matches_the_drawn_card_at_every_scroll() {
     for scroll in [0.0, 415.0, 830.0] {
         for col in 0..24 {
