@@ -144,7 +144,7 @@ const SOURCE_PAD: f32 = theme::space::XS;
 /// Each row's `motion` bytes are its `Shelf`'s (`Shelf::write`), the L0 row's motion write unchanged
 /// (`base_y` included), so the text, `SCREEN_SHAPES_PIN` and the replay anchors stay what they were;
 /// the primitive's name is split only so the `cards` gate does not read a shape string as a use of it.
-pub const SHAPE: &str = concat!("HomeScreen{snap_target:f32,snap:{pos:f32,vel:f32},hero_flip_cd:f32,hero_auto:f32,covered:bool,visible_activation:Option<u32>,cta_available:bool,strip_chosen:bool,next_group:u32,next_elem:u32,groups:[HomeGroupKey{identity:HomeHubIdentity,group:u32}],items:[HomeItemKey{identity:HomeItemIdentity,elem:u32,last_row:u32,last_col:u32}],carousel:Option<(sid:u32,rk:str)>,outgoing:Option<(sid:u32,rk:str)>,hero_slide:{pos:f32,vel:f32},hero_dir:f32,hero_pop:{sp:[Spring{pos:f32,vel:f32};3],focused:Option<u32>},projected_generation:Option<u32>,grid:{scroll_y:{pos:f32,vel:f32},scroll_target:f32,rows:[{identity:HomeHubIdentity,group:u32,elems:[u32],motion:Card", "Row{scale:[Spring;24],overflow:Spring,scroll_x:Spring,lift:Spring,band:Spring,focus:i32,base_y:f32}}]},restored_scroll:[(group:u32,scroll:f32)],restore_reveal:bool}");
+pub const SHAPE: &str = concat!("HomeScreen{snap_target:f32,snap:{pos:f32,vel:f32},hero_flip_cd:f32,hero_auto:f32,covered:bool,rewind_window:Option<(group:u32,offset:u32)>,visible_activation:Option<u32>,cta_available:bool,strip_chosen:bool,next_group:u32,next_elem:u32,groups:[HomeGroupKey{identity:HomeHubIdentity,group:u32}],items:[HomeItemKey{identity:HomeItemIdentity,elem:u32,last_row:u32,last_col:u32}],carousel:Option<(sid:u32,rk:str)>,outgoing:Option<(sid:u32,rk:str)>,hero_slide:{pos:f32,vel:f32},hero_dir:f32,hero_pop:{sp:[Spring{pos:f32,vel:f32};3],focused:Option<u32>},projected_generation:Option<u32>,grid:{scroll_y:{pos:f32,vel:f32},scroll_target:f32,rows:[{identity:HomeHubIdentity,group:u32,elems:[u32],motion:Card", "Row{scale:[Spring;24],overflow:Spring,scroll_x:Spring,lift:Spring,band:Spring,focus:i32,base_y:f32}}]},restored_scroll:[(group:u32,scroll:f32)],restore_reveal:bool}");
 
 /// Work a sync did, by kind: index entries inserted, whole-index rebuilds, `elem_at` writes, and
 /// sweeps of the item key table.
@@ -638,6 +638,7 @@ pub struct HomeScreen {
     reveal_press: Option<u32>,
     /// Stable element still visible while the engine has already crossed the hero/grid door.
     /// This is a press landing policy, not current focus, and retires at the visual midpoint.
+    rewind_window: Option<(GroupId, usize)>,
     visible_activation: Option<u32>,
     cta_available: bool,
     strip_chosen: bool,
@@ -698,6 +699,7 @@ impl HomeScreen {
             snap_target: 0.0,
             free: false,
             reveal_press: None,
+            rewind_window: None,
             visible_activation: None,
             cta_available: false,
             strip_chosen: false,
@@ -1658,6 +1660,17 @@ impl HomeScreen {
         let dt = t.dt();
         self.sync_catalog(cx);
         let view = H::hubs(cx);
+        // Paging back prepends cards while preserving the previous item's focus.
+        // Follow each earlier window to its first card until global column zero is visible.
+        if let Some((group, previous)) = self.rewind_window {
+            if let Some(row) = self.rows.iter().position(|r| r.group == group) {
+                if self.hub(view, row).is_some_and(|hub| hub.offset != previous) {
+                    self.rewind_row(row, cx, fx);
+                }
+            } else {
+                self.rewind_window = None;
+            }
+        }
         // A flip or an addressed command moves the carousel between publications, and
         // `sync_catalog` only reconciles on a new one: note where the hero stands every tick.
         if let Some(index) = self.carousel.as_ref().and_then(|id| {
@@ -1875,6 +1888,16 @@ impl HomeScreen {
             MachineId::Instance(self.instance),
             Delivery::Screen(ScreenEvent::Enter(Enter::Fresh { focus })),
         ));
+    }
+
+    fn rewind_row<H: HomeLike>(&mut self, row: usize, cx: &Cx<'_, H>, fx: &mut Effects<'_, H>) {
+        let shelf = &self.rows[row];
+        self.rewind_window = self.hub(H::hubs(cx), row)
+            .filter(|hub| hub.offset > 0)
+            .map(|hub| (shelf.group, hub.offset));
+        if let Some(&elem) = shelf.elems.first() {
+            self.reseat(FocusTarget::Elem(FocusKey { entry: self.entry, elem }), cx, fx);
+        }
     }
 
     fn emit_item_menu<H: HomeLike>(&self, cx: &Cx<'_, H>, fx: &mut Effects<'_, H>) -> Handled {
@@ -2529,7 +2552,7 @@ impl LogicalState for HomeScreen {
             // A press hand-off from a click to its commit, like `free`: what it decides (whether
             // the commit opens the card) is an effect, and the page it moves is `snap_target`.
             reveal_press: _,
-            visible_activation: _, cta_available: _, strip_chosen: _, snap: _, status_ms: _,
+            rewind_window: _, visible_activation: _, cta_available: _, strip_chosen: _, snap: _, status_ms: _,
             hero_pop: _, backdrop: _, grid: _,
             // The disc's membership is the Watchlist store's (the application feeds it); the flip
             // is paint, like Detail's.
@@ -2546,6 +2569,7 @@ impl LogicalState for HomeScreen {
             .f32(self.hero_flip_cd)
             .f32(self.hero_auto)
             .bool(self.covered)
+            .option(self.rewind_window, |c, (group, offset)| { c.u32(group.0).u32(offset as u32); })
             .option(self.visible_activation, |c, elem| {
                 c.u32(elem);
             })
@@ -3019,6 +3043,10 @@ impl<H: HomeLike> Machine<H> for HomeScreen {
     type Ev = ScreenEvent<H>;
 
     fn step(&mut self, ev: &Self::Ev, cx: &Cx<'_, H>, fx: &mut Effects<'_, H>) -> Handled {
+        if matches!(ev, ScreenEvent::Input(InputEvent { kind: InputKind::Key { edge: Edge::Down, .. }
+            | InputKind::Click { .. } | InputKind::Pan { .. } | InputKind::Wheel { .. }, .. }) | ScreenEvent::Cover) {
+            self.rewind_window = None;
+        }
         match self.plaintext_alert.step(ev, cx) {
             AlertStep::Pass => {}
             AlertStep::Done(handled) => return handled,
@@ -3139,6 +3167,11 @@ impl<H: HomeLike> Machine<H> for HomeScreen {
                 Handled::Yes
             }
             ScreenEvent::FocusMoved { from, to, by } => {
+                if self.rewind_window.is_some_and(|(group, _)| {
+                    self.focused_grid(Some(*to)).is_none_or(|(row, _)| self.rows[row].group != group)
+                }) {
+                    self.rewind_window = None;
+                }
                 if let Some((row, _)) = self.focused_grid(*from) {
                     if self.focused_grid(Some(*to)).is_none_or(|(next, _)| next != row) {
                         self.cancel_row_page(row, cx, fx);
@@ -3269,6 +3302,12 @@ impl<H: HomeLike> Machine<H> for HomeScreen {
                     },
                 ..
             }) => {
+                if let Some((row, col)) = self.focused_grid(cx.focus.current) {
+                    if col > 0 || self.hub(H::hubs(cx), row).is_some_and(|hub| hub.offset > 0) {
+                        self.rewind_row(row, cx, fx);
+                        return Handled::Yes;
+                    }
+                }
                 if self.snap_target >= 0.5
                     || self.snap.pos >= 0.5
                     || self.focused_loc(cx.focus.current).is_some_and(Located::on_grid)

@@ -2250,10 +2250,10 @@ fn back_from_grid_folds_to_hero_then_home_pill_before_root_back() {
     let _guard = plx_base::testlock::serial();
     let mut state = plx_data::pms::PmsState::default();
     let adapter = std::sync::Arc::new(plx_data::pms::PmsAdapter::default());
-    plx_data::pms::seed_for_test(&mut state, &adapter, 1, plx_data::pms::HubState::Ready);
+    plx_data::pms::seed_named_hubs_for_test(&mut state, &adapter, 12, &COLLECTION_ROWS);
     let snapshot = plx_data::pms::hubs_snapshot(&state);
     let mut s = screen(snapshot.view());
-    let card = first_card(&s);
+    let card = FocusKey { entry: s.entry, elem: s.rows[1].elems[0] };
     s.snap.jump(1.0);
     s.snap_target = 1.0;
     let back = ScreenEvent::Input(InputEvent {
@@ -2267,6 +2267,11 @@ fn back_from_grid_folds_to_hero_then_home_pill_before_root_back() {
             at_edge: false,
         },
     });
+    let tenth = FocusKey { entry: s.entry, elem: s.rows[1].elems[9] };
+    let (_, rewind, _) = step(&mut s, snapshot.view(), Some(tenth), &back);
+    assert!(matches!(enter_target(&rewind), Some(FocusTarget::Elem(key)) if key == card));
+    assert!(!has_home(&rewind, |req| matches!(req, HomeReq::FoldToHero)));
+    assert_eq!(s.snap_target, 1.0);
     let (_, fold, _) = step(&mut s, snapshot.view(), Some(card), &back);
     assert_eq!(s.snap_target, 0.0);
     assert!(has_home(&fold, |req| matches!(req, HomeReq::FoldToHero)));
@@ -4251,6 +4256,38 @@ fn the_continue_watching_row_asks_for_a_page_at_its_trailing_edge() {
         _ => None,
     }).collect();
     assert_eq!(asks, vec![("home.continue".to_string(), false)]);
+}
+
+#[test]
+fn back_from_grid_rewinds_through_earlier_pages() {
+    let _guard = plx_base::testlock::serial();
+    let mut state = plx_data::pms::PmsState::default();
+    let adapter = std::sync::Arc::new(plx_data::pms::PmsAdapter::default());
+    plx_data::pms::seed_recent_window_for_test(&mut state, &adapter, 24, 24, true);
+    let initial = plx_data::pms::hubs_snapshot(&state);
+    let mut s = screen(initial.view());
+    on_grid(&mut s);
+    let mut focus = FocusKey { entry: s.entry, elem: s.rows[0].elems[9] };
+    let back = ScreenEvent::Input(InputEvent {
+        at: Tick::default(), source: Source::Sdl,
+        kind: InputKind::Key { key: Key::Back, sym: 0, wcode: 0, edge: Edge::Down, at_edge: false },
+    });
+    let (_, out, _) = step(&mut s, initial.view(), Some(focus), &back);
+    assert!(matches!(enter_target(&out), Some(FocusTarget::Elem(key)) if key == first_card(&s)));
+    for offset in [12, 0] {
+        focus = first_card(&s);
+        let current = plx_data::pms::hubs_snapshot(&state);
+        let tick = hero_tick(16);
+        let (_, out, _) = step(&mut s, current.view(), Some(focus), &tick);
+        assert!(out.iter().any(|e| matches!(e.fx,
+            Fx::App(AppFx::Store(StoreId::Hubs, StoreCmd::Hubs(HubsCmd::Page { before: true, .. }))))));
+        plx_data::pms::seed_recent_window_for_test(&mut state, &adapter, offset, 24, true);
+        let next = plx_data::pms::hubs_snapshot(&state);
+        step(&mut s, next.view(), Some(focus), &ScreenEvent::StoreChanged(StoreId::Hubs.ord(), next.view().generation));
+        let (_, out, _) = step(&mut s, next.view(), Some(focus), &tick);
+        assert!(matches!(enter_target(&out), Some(FocusTarget::Elem(key)) if key == first_card(&s)));
+    }
+    assert!(s.rewind_window.is_none());
 }
 
 #[test]
